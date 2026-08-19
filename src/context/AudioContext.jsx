@@ -20,6 +20,9 @@ export function AudioProvider({ children }) {
   const [isRepeat, setIsRepeat] = useState('all')
   const [isPlaylistOpen, setIsPlaylistOpen] = useState(false)
 
+  const [isLoadingFiles, setIsLoadingFiles] = useState(false)
+  const [loadingStatus, setLoadingStatus] = useState('')
+
   const rafRef = useRef(null)
   const playlistRef = useRef([])
   const currentIndexRef = useRef(-1)
@@ -49,13 +52,22 @@ export function AudioProvider({ children }) {
   const playTrackAtIndex = useCallback(async (index, list = playlistRef.current) => {
     if (!list || index < 0 || index >= list.length) return
     const item = list[index]
-    await audioEngine.loadFile(item.file)
-    setTrackName(item.name)
-    setCurrentIndex(index)
-    setIsReady(true)
-    setDuration(audioEngine.duration)
-    audioEngine.play()
-    setIsPlaying(true)
+    setIsLoadingFiles(true)
+    setLoadingStatus(`Chargement : ${item.name}`)
+    try {
+      await audioEngine.loadFile(item.file)
+      setTrackName(item.name)
+      setCurrentIndex(index)
+      setIsReady(true)
+      setDuration(audioEngine.duration)
+      audioEngine.play()
+      setIsPlaying(true)
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setIsLoadingFiles(false)
+      setLoadingStatus('')
+    }
   }, [])
 
   const nextTrack = useCallback(() => {
@@ -121,7 +133,12 @@ export function AudioProvider({ children }) {
     })
   }, [nextTrack])
 
-  const addFiles = useCallback((files) => {
+  const addFiles = useCallback(async (files) => {
+    setIsLoadingFiles(true)
+    setLoadingStatus(`Importation de ${files.length} élément${files.length > 1 ? 's' : ''}...`)
+
+    await new Promise(r => setTimeout(r, 60))
+
     const audioFiles = Array.from(files).filter(f => {
       const name = f.name.toLowerCase()
       return f.type.startsWith('audio/') || 
@@ -131,7 +148,13 @@ export function AudioProvider({ children }) {
         name.endsWith('.wma')
     })
 
-    if (audioFiles.length === 0) return
+    if (audioFiles.length === 0) {
+      setIsLoadingFiles(false)
+      setLoadingStatus('')
+      return
+    }
+
+    setLoadingStatus(`Traitement de ${audioFiles.length} piste${audioFiles.length > 1 ? 's' : ''}...`)
 
     const newTracks = audioFiles.map((file, idx) => ({
       id: `${Date.now()}_${idx}_${Math.random()}`,
@@ -144,6 +167,9 @@ export function AudioProvider({ children }) {
       const updated = [...prev, ...newTracks]
       if (currentIndexRef.current === -1 || !audioEngine.isReady) {
         playTrackAtIndex(prev.length, updated)
+      } else {
+        setIsLoadingFiles(false)
+        setLoadingStatus('')
       }
       return updated
     })
@@ -154,6 +180,9 @@ export function AudioProvider({ children }) {
   }, [addFiles])
 
   const playDemo = useCallback(async () => {
+    setIsLoadingFiles(true)
+    setLoadingStatus('Synthèse du Cyber-Beat (128 BPM)...')
+    await new Promise(r => setTimeout(r, 60))
     const blob = generateDemoTrack()
     const file = new File([blob], 'Cyber-Beat 128 BPM [Club Master].wav', { type: 'audio/wav' })
     addFiles([file])
@@ -233,6 +262,7 @@ export function AudioProvider({ children }) {
   const value = {
     isPlaying, isReady, trackName, currentTime, duration, volume, playbackRate, vizMode,
     playlist, currentIndex, isShuffle, isRepeat, isPlaylistOpen,
+    isLoadingFiles, loadingStatus,
     loadFile, addFiles, playDemo, playTrackAtIndex, nextTrack, prevTrack, removeTrack, clearPlaylist,
     togglePlay, seek, seekRelative, changeVolume, changePlaybackRate, setVizMode,
     toggleShuffle, toggleRepeat, togglePlaylistOpen,

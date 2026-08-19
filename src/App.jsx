@@ -5,6 +5,7 @@ import TopBar from './components/ui/TopBar'
 import WelcomePanel from './components/ui/WelcomePanel'
 import ControlsPanel from './components/ui/ControlsPanel'
 import PlaylistDrawer from './components/ui/PlaylistDrawer'
+import FileLoadingOverlay from './components/ui/FileLoadingOverlay'
 import DropZone from './components/ui/DropZone'
 import LoadingScreen from './components/ui/LoadingScreen'
 
@@ -28,6 +29,7 @@ export default function App() {
       <WelcomePanel />
       <ControlsPanel />
       <PlaylistDrawer />
+      <FileLoadingOverlay />
       <DropZone />
     </AudioProvider>
   )
