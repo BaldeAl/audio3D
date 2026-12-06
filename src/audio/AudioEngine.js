@@ -11,6 +11,7 @@ class AudioEngine {
     this.isReady = false
     this.playbackRate = 1.0
     this._onEndedCb = null
+    this._loadToken = 0
 
     this._prevBassEnergy = 0
     this._beatThreshold = 0.35
@@ -39,6 +40,11 @@ class AudioEngine {
   }
 
   async loadFile(file) {
+    return this.loadSource(file)
+  }
+
+  async loadSource(source) {
+    const token = ++this._loadToken
     this._ensureContext()
     if (this.source) {
       this.source.disconnect()
@@ -46,29 +52,70 @@ class AudioEngine {
     }
     if (this.audioElement) {
       this.audioElement.pause()
-      URL.revokeObjectURL(this.audioElement.src)
+      if (this.audioElement.src && this.audioElement.src.startsWith('blob:')) {
+        URL.revokeObjectURL(this.audioElement.src)
+      }
+      this.audioElement.removeAttribute('src')
+      this.audioElement.load()
     }
 
-    const url = URL.createObjectURL(file)
-    this.audioElement = new Audio()
-    this.audioElement.crossOrigin = 'anonymous'
-    this.audioElement.src = url
-    this.audioElement.playbackRate = this.playbackRate
+    let url = ''
+    let createdBlobUrl = false
+    if (source instanceof Blob) {
+      url = URL.createObjectURL(source)
+      createdBlobUrl = true
+    } else if (typeof source === 'string') {
+      url = source
+    } else if (source?.file instanceof Blob) {
+      url = URL.createObjectURL(source.file)
+      createdBlobUrl = true
+    } else if (typeof source?.url === 'string') {
+      url = source.url
+    } else {
+      throw new Error('Source audio invalide.')
+    }
+
+    const audio = new Audio()
+    audio.crossOrigin = 'anonymous'
+    audio.preload = 'metadata'
+    audio.src = url
+    audio.playbackRate = this.playbackRate
 
     await new Promise((resolve, reject) => {
-      this.audioElement.addEventListener('loadedmetadata', resolve, { once: true })
-      this.audioElement.addEventListener('error', reject, { once: true })
+      const cleanup = () => {
+        audio.removeEventListener('loadedmetadata', onLoaded)
+        audio.removeEventListener('error', onError)
+      }
+      const onLoaded = () => {
+        cleanup()
+        resolve()
+      }
+      const onError = () => {
+        cleanup()
+        reject(new Error('Impossible de lire ce flux audio.'))
+      }
+      audio.addEventListener('loadedmetadata', onLoaded, { once: true })
+      audio.addEventListener('error', onError, { once: true })
     })
 
-    this.source = this.ctx.createMediaElementSource(this.audioElement)
+    if (token !== this._loadToken) {
+      audio.pause()
+      if (createdBlobUrl) URL.revokeObjectURL(url)
+      return false
+    }
+
+    this.audioElement = audio
+    this.source = this.ctx.createMediaElementSource(audio)
     this.source.connect(this.gainNode)
-    this.audioElement.addEventListener('ended', () => {
+    audio.addEventListener('ended', () => {
+      if (this.audioElement !== audio) return
       this.isPlaying = false
       if (this._onEndedCb) this._onEndedCb()
     })
 
     this.isReady = true
     this.isPlaying = false
+    return true
   }
 
   play() {
@@ -90,12 +137,12 @@ class AudioEngine {
   }
 
   seek(fraction) {
-    if (!this.isReady) return
+    if (!this.isReady || !Number.isFinite(this.audioElement.duration) || this.audioElement.duration <= 0) return
     this.audioElement.currentTime = fraction * this.audioElement.duration
   }
 
   seekRelative(seconds) {
-    if (!this.isReady) return
+    if (!this.isReady || !Number.isFinite(this.audioElement.duration) || this.audioElement.duration <= 0) return
     this.audioElement.currentTime = Math.max(0, Math.min(
       this.audioElement.duration,
       this.audioElement.currentTime + seconds
@@ -118,11 +165,11 @@ class AudioEngine {
   }
 
   get duration() {
-    return this.audioElement ? this.audioElement.duration || 0 : 0
+    return this.audioElement && Number.isFinite(this.audioElement.duration) ? this.audioElement.duration : 0
   }
 
   get progress() {
-    if (!this.audioElement || !this.audioElement.duration) return 0
+    if (!this.audioElement || !Number.isFinite(this.audioElement.duration) || !this.audioElement.duration) return 0
     return this.audioElement.currentTime / this.audioElement.duration
   }
 
@@ -209,7 +256,9 @@ class AudioEngine {
   dispose() {
     if (this.audioElement) {
       this.audioElement.pause()
-      URL.revokeObjectURL(this.audioElement.src)
+      if (this.audioElement.src && this.audioElement.src.startsWith('blob:')) {
+        URL.revokeObjectURL(this.audioElement.src)
+      }
     }
     if (this.source) this.source.disconnect()
     if (this.ctx) this.ctx.close()

@@ -22,6 +22,9 @@ export function AudioProvider({ children }) {
 
   const [isLoadingFiles, setIsLoadingFiles] = useState(false)
   const [loadingStatus, setLoadingStatus] = useState('')
+  const [loadingSub, setLoadingSub] = useState('Décodage local & analyse spectrale')
+  const [isResolvingUrl, setIsResolvingUrl] = useState(false)
+  const [playbackError, setPlaybackError] = useState('')
 
   const rafRef = useRef(null)
   const playlistRef = useRef([])
@@ -49,13 +52,16 @@ export function AudioProvider({ children }) {
     return () => { running = false; cancelAnimationFrame(rafRef.current) }
   }, [])
 
-  const playTrackAtIndex = useCallback(async (index, list = playlistRef.current) => {
+  const playTrackAtIndex = useCallback(async (index, list = playlistRef.current, consecutiveErrors = 0) => {
     if (!list || index < 0 || index >= list.length) return
     const item = list[index]
+    setPlaybackError('')
     setIsLoadingFiles(true)
     setLoadingStatus(`Chargement : ${item.name}`)
+    setLoadingSub(item.url ? 'Chargement du flux audio & analyse spectrale' : 'Décodage local & analyse spectrale')
     try {
-      await audioEngine.loadFile(item.file)
+      const loaded = await audioEngine.loadSource(item.file || item.url)
+      if (!loaded) return
       setTrackName(item.name)
       setCurrentIndex(index)
       setIsReady(true)
@@ -64,6 +70,15 @@ export function AudioProvider({ children }) {
       setIsPlaying(true)
     } catch (err) {
       console.error(err)
+      setPlaybackError(`Impossible de lire « ${item.name} »`)
+      const maxSkips = Math.min(3, list.length - 1)
+      if (list.length > 1 && consecutiveErrors < maxSkips) {
+        const nextIdx = (index + 1) % list.length
+        setIsLoadingFiles(false)
+        setLoadingStatus('')
+        playTrackAtIndex(nextIdx, list, consecutiveErrors + 1)
+        return
+      }
     } finally {
       setIsLoadingFiles(false)
       setLoadingStatus('')
@@ -134,8 +149,10 @@ export function AudioProvider({ children }) {
   }, [nextTrack])
 
   const addFiles = useCallback(async (files) => {
+    setPlaybackError('')
     setIsLoadingFiles(true)
     setLoadingStatus(`Importation de ${files.length} élément${files.length > 1 ? 's' : ''}...`)
+    setLoadingSub('Décodage local & analyse spectrale')
 
     await new Promise(r => setTimeout(r, 60))
 
@@ -159,20 +176,88 @@ export function AudioProvider({ children }) {
     const newTracks = audioFiles.map((file, idx) => ({
       id: `${Date.now()}_${idx}_${Math.random()}`,
       name: file.name.replace(/\.[^.]+$/, ''),
+      sourceType: 'local',
       file: file,
       size: file.size
     }))
 
-    setPlaylist(prev => {
-      const updated = [...prev, ...newTracks]
-      if (currentIndexRef.current === -1 || !audioEngine.isReady) {
-        playTrackAtIndex(prev.length, updated)
+    const startIdx = playlistRef.current.length
+    const shouldAutoPlay = currentIndexRef.current === -1 || !audioEngine.isReady
+    const updatedList = [...playlistRef.current, ...newTracks]
+    setPlaylist(updatedList)
+    if (shouldAutoPlay) {
+      playTrackAtIndex(startIdx, updatedList)
+    } else {
+      setIsLoadingFiles(false)
+      setLoadingStatus('')
+    }
+  }, [playTrackAtIndex])
+
+  const addFromUrl = useCallback(async (rawUrl) => {
+    const trimmed = (rawUrl || '').trim()
+    if (!trimmed) {
+      return { ok: false, error: 'Veuillez coller un lien de playlist ou de piste.' }
+    }
+
+    setPlaybackError('')
+    setIsResolvingUrl(true)
+    setIsLoadingFiles(true)
+    setLoadingStatus('Récupération de la playlist…')
+    setLoadingSub('Lecture du lien sans authentification')
+
+    try {
+      const res = await fetch('/api/playlist/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: trimmed }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || 'Impossible de lire ce lien.')
+      }
+
+      const rawTracks = Array.isArray(data.tracks) ? data.tracks : []
+      if (rawTracks.length === 0) {
+        throw new Error('Aucune piste lisible trouvée dans ce lien.')
+      }
+
+      const newTracks = rawTracks.map((t, idx) => ({
+        id: `url_${Date.now()}_${idx}_${Math.random()}`,
+        name: t.name || t.title || 'Piste sans titre',
+        title: t.title || t.name,
+        artist: t.artist || '',
+        durationText: t.durationText || '',
+        sourceType: t.sourceType || data.sourceType || 'url',
+        url: t.url,
+        externalUrl: t.externalUrl,
+      }))
+
+      const startIdx = playlistRef.current.length
+      const shouldAutoPlay = currentIndexRef.current === -1 || !audioEngine.isReady
+      const updatedList = [...playlistRef.current, ...newTracks]
+      setPlaylist(updatedList)
+
+      if (shouldAutoPlay) {
+        playTrackAtIndex(startIdx, updatedList)
       } else {
         setIsLoadingFiles(false)
         setLoadingStatus('')
       }
-      return updated
-    })
+
+      return {
+        ok: true,
+        count: newTracks.length,
+        playlistTitle: data.playlistTitle || 'Playlist importée',
+      }
+    } catch (err) {
+      const msg = err?.message || 'Erreur lors de la lecture du lien.'
+      setPlaybackError(msg)
+      setIsLoadingFiles(false)
+      setLoadingStatus('')
+      return { ok: false, error: msg }
+    } finally {
+      setIsResolvingUrl(false)
+    }
   }, [playTrackAtIndex])
 
   const loadFile = useCallback(async (file) => {
@@ -262,10 +347,10 @@ export function AudioProvider({ children }) {
   const value = {
     isPlaying, isReady, trackName, currentTime, duration, volume, playbackRate, vizMode,
     playlist, currentIndex, isShuffle, isRepeat, isPlaylistOpen,
-    isLoadingFiles, loadingStatus,
-    loadFile, addFiles, playDemo, playTrackAtIndex, nextTrack, prevTrack, removeTrack, clearPlaylist,
+    isLoadingFiles, loadingStatus, loadingSub, isResolvingUrl, playbackError,
+    loadFile, addFiles, addFromUrl, playDemo, playTrackAtIndex, nextTrack, prevTrack, removeTrack, clearPlaylist,
     togglePlay, seek, seekRelative, changeVolume, changePlaybackRate, setVizMode,
-    toggleShuffle, toggleRepeat, togglePlaylistOpen,
+    toggleShuffle, toggleRepeat, togglePlaylistOpen, setIsPlaylistOpen, setPlaybackError,
     engine: audioEngine
   }
 

@@ -1,7 +1,7 @@
 import { useAudio } from '../../context/AudioContext'
 
 export default function FileLoadingOverlay() {
-  const { isLoadingFiles, loadingStatus } = useAudio()
+  const { isLoadingFiles, loadingStatus, loadingSub } = useAudio()
 
   if (!isLoadingFiles) return null
 
@@ -14,7 +14,7 @@ export default function FileLoadingOverlay() {
         </div>
         <h3>Importation Audio</h3>
         <p className="file-loading-status">{loadingStatus || 'Traitement en cours...'}</p>
-        <span className="file-loading-sub">Décodage local & analyse spectrale</span>
+        <span className="file-loading-sub">{loadingSub || 'Décodage local & analyse spectrale'}</span>
       </div>
     </div>
   )

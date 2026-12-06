@@ -1,10 +1,12 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useAudio } from '../../context/AudioContext'
 
 export default function WelcomePanel() {
-  const { isReady, addFiles, playDemo } = useAudio()
+  const { isReady, addFiles, addFromUrl, playDemo, isResolvingUrl } = useAudio()
   const fileInputRef = useRef(null)
   const folderInputRef = useRef(null)
+  const [linkUrl, setLinkUrl] = useState('')
+  const [linkError, setLinkError] = useState('')
 
   const handleFiles = (e) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -15,6 +17,17 @@ export default function WelcomePanel() {
   const handleFolder = (e) => {
     if (e.target.files && e.target.files.length > 0) {
       addFiles(e.target.files)
+    }
+  }
+
+  const handleUrlSubmit = async (e) => {
+    e.preventDefault()
+    setLinkError('')
+    const res = await addFromUrl(linkUrl)
+    if (res.ok) {
+      setLinkUrl('')
+    } else if (res.error) {
+      setLinkError(res.error)
     }
   }
 
@@ -32,7 +45,7 @@ export default function WelcomePanel() {
         <h1>VISUALISEUR <span className="gradient-text">AUDIO 3D</span></h1>
         <p className="welcome-desc">
           Rendu spectral 3D temps réel asservi au beat et aux transitoires.
-          Moteur Web Audio 100% local — zéro upload serveur.
+          Moteur Web Audio 100% local - zéro upload serveur.
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center', width: '100%' }}>
@@ -81,6 +94,31 @@ export default function WelcomePanel() {
             />
           </div>
 
+          <form className="url-import-form welcome" onSubmit={handleUrlSubmit}>
+            <div className="url-input-wrap">
+              <svg className="url-input-icon" width="15" height="15" viewBox="0 0 24 24" fill="none">
+                <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+              <input
+                type="text"
+                className="url-import-input"
+                placeholder="Lien playlist (YouTube Music, YouTube, Audius, Bandcamp, M3U…)"
+                value={linkUrl}
+                onChange={(e) => {
+                  setLinkUrl(e.target.value)
+                  if (linkError) setLinkError('')
+                }}
+                disabled={isResolvingUrl}
+              />
+            </div>
+            <button type="submit" className="url-import-btn" disabled={isResolvingUrl || !linkUrl.trim()}>
+              {isResolvingUrl ? 'Chargement…' : 'Lire'}
+            </button>
+          </form>
+
+          {linkError && <p className="url-feedback error">{linkError}</p>}
+
           <button
             onClick={playDemo}
             style={{
@@ -118,9 +156,9 @@ export default function WelcomePanel() {
           </button>
         </div>
 
-        <p className="welcome-hint">Glissez-déposez vos fichiers ou dossiers audio dans la fenêtre</p>
+        <p className="welcome-hint">Glissez-déposez vos fichiers/dossiers ou collez un lien public sans authentification</p>
         <div className="supported-formats">
-          <span>MP3</span><span>WAV</span><span>FLAC</span><span>OGG</span><span>AAC</span>
+          <span>MP3</span><span>WAV</span><span>FLAC</span><span>YT MUSIC</span><span>AUDIUS</span><span>M3U</span>
         </div>
       </div>
     </div>

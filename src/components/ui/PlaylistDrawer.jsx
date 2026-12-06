@@ -1,5 +1,14 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useAudio } from '../../context/AudioContext'
+
+const SOURCE_LABELS = {
+  ytmusic: 'YT Music',
+  youtube: 'YouTube',
+  audius: 'Audius',
+  bandcamp: 'Bandcamp',
+  m3u: 'M3U',
+  url: 'Lien',
+}
 
 export default function PlaylistDrawer() {
   const {
@@ -11,6 +20,8 @@ export default function PlaylistDrawer() {
     removeTrack,
     clearPlaylist,
     addFiles,
+    addFromUrl,
+    isResolvingUrl,
     isShuffle,
     toggleShuffle,
     isRepeat,
@@ -19,6 +30,8 @@ export default function PlaylistDrawer() {
 
   const filesInputRef = useRef(null)
   const folderInputRef = useRef(null)
+  const [linkUrl, setLinkUrl] = useState('')
+  const [feedback, setFeedback] = useState(null)
 
   if (!isPlaylistOpen) return null
 
@@ -31,6 +44,21 @@ export default function PlaylistDrawer() {
   const handleFolderSelect = (e) => {
     if (e.target.files && e.target.files.length > 0) {
       addFiles(e.target.files)
+    }
+  }
+
+  const handleUrlSubmit = async (e) => {
+    e.preventDefault()
+    setFeedback(null)
+    const res = await addFromUrl(linkUrl)
+    if (res.ok) {
+      setLinkUrl('')
+      setFeedback({
+        type: 'success',
+        text: `${res.playlistTitle} (${res.count} piste${res.count > 1 ? 's' : ''}) ajoutée`,
+      })
+    } else if (res.error) {
+      setFeedback({ type: 'error', text: res.error })
     }
   }
 
@@ -124,6 +152,34 @@ export default function PlaylistDrawer() {
           />
         </div>
 
+        <div className="playlist-url-row">
+          <form className="url-import-form drawer" onSubmit={handleUrlSubmit}>
+            <div className="url-input-wrap">
+              <svg className="url-input-icon" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+              <input
+                type="text"
+                className="url-import-input"
+                placeholder="Coller un lien YT Music, YouTube, Audius, M3U…"
+                value={linkUrl}
+                onChange={(e) => {
+                  setLinkUrl(e.target.value)
+                  if (feedback) setFeedback(null)
+                }}
+                disabled={isResolvingUrl}
+              />
+            </div>
+            <button type="submit" className="url-import-btn" disabled={isResolvingUrl || !linkUrl.trim()}>
+              {isResolvingUrl ? '…' : '+ Lien'}
+            </button>
+          </form>
+          {feedback && (
+            <p className={`url-feedback ${feedback.type}`}>{feedback.text}</p>
+          )}
+        </div>
+
         <div className="playlist-list">
           {playlist.length === 0 ? (
             <div className="playlist-empty">
@@ -131,11 +187,12 @@ export default function PlaylistDrawer() {
                 <path d="M9 18V5l12-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zm12-2a3 3 0 11-6 0 3 3 0 016 0z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
               <p>Aucune piste dans la playlist</p>
-              <span>Ajoutez des fichiers individuels ou un dossier de musique</span>
+              <span>Ajoutez des fichiers, un dossier ou un lien de playlist publique</span>
             </div>
           ) : (
             playlist.map((track, idx) => {
               const isActive = idx === currentIndex
+              const sourceLabel = SOURCE_LABELS[track.sourceType]
               return (
                 <div
                   key={track.id || idx}
@@ -153,6 +210,16 @@ export default function PlaylistDrawer() {
                   </div>
                   <div className="track-details">
                     <span className="track-item-name">{track.name}</span>
+                    {(sourceLabel || track.durationText) && (
+                      <div className="track-meta-row">
+                        {sourceLabel && (
+                          <span className={`source-badge ${track.sourceType}`}>{sourceLabel}</span>
+                        )}
+                        {track.durationText && (
+                          <span className="track-duration">{track.durationText}</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <button
                     className="track-remove-btn"
